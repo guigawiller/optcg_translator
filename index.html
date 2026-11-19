@@ -101,14 +101,49 @@
     .eyebrow { color: var(--gold); font-size: 11px; font-weight: 850; letter-spacing: 1.7px; text-transform: uppercase; }
     .card-id { color: var(--muted); font-size: 12px; font-weight: 800; letter-spacing: .6px; }
     .card-name { font-size: 24px; line-height: 1.2; letter-spacing: -.5px; margin: 0 0 17px; overflow-wrap: anywhere; }
+    .card-notice { margin: -5px 0 16px; padding: 11px 13px; color: #f4dbab;
+      background: #393522; border: 1px solid #776341; border-radius: 10px;
+      font-size: 12px; line-height: 1.45; }
     .art-frame {
-      display: flex; justify-content: center; align-items: center; position: relative;
-      min-height: 235px; padding: 15px; border: 1px solid #425166; border-radius: 19px;
+      overflow: hidden; min-height: 235px; border: 1px solid #425166; border-radius: 19px;
       background: radial-gradient(circle at 50% 40%, #34536c 0%, #142638 67%);
     }
-    .card-image { display: block; width: min(100%, 292px); height: auto; aspect-ratio: 5 / 7; object-fit: contain;
-      border-radius: 12px; box-shadow: 0 9px 25px #00000059; }
+    .art-viewport {
+      display: flex; overflow-x: auto; overflow-y: hidden; width: 100%;
+      scroll-snap-type: x mandatory; scroll-behavior: smooth;
+      overscroll-behavior-x: contain; scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+    }
+    .art-viewport::-webkit-scrollbar { display: none; }
+    .art-slide {
+      display: flex; flex: 0 0 100%; justify-content: center; align-items: center;
+      min-width: 0; padding: 15px; scroll-snap-align: start;
+      scroll-snap-stop: always;
+    }
+    .card-image {
+      display: block; width: min(100%, 292px); height: auto; aspect-ratio: 5 / 7;
+      object-fit: contain; border-radius: 12px; box-shadow: 0 9px 25px #00000059;
+      user-select: none; -webkit-user-drag: none;
+    }
     .image-fallback { color: var(--muted); font-size: 13px; text-align: center; padding: 30px; }
+    .art-controls {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin: 11px 0 3px;
+    }
+    .art-arrow {
+      display: grid; place-items: center; flex: 0 0 42px; height: 42px;
+      border: 1px solid #52667b; border-radius: 12px; background: #20384d; color: var(--text);
+    }
+    .art-arrow:disabled { opacity: .35; cursor: default; }
+    .art-middle { display: grid; justify-items: center; gap: 6px; min-width: 0; }
+    .art-counter { color: #e5ca8c; font-size: 12px; font-weight: 800; }
+    .art-dots { display: flex; justify-content: center; flex-wrap: wrap; gap: 7px; }
+    .art-dot {
+      width: 9px; height: 9px; padding: 0; border: 0; border-radius: 50%;
+      background: #536779;
+    }
+    .art-dot[aria-current="true"] { background: var(--gold); }
+    .art-hint { margin: 6px 0 0; color: var(--muted); font-size: 12px; text-align: center; }
     .translation {
       margin-top: 16px; padding: 20px 18px;
       background: #f6f1e4; border: 1px solid #ddd3bb; border-radius: 18px;
@@ -176,7 +211,7 @@
         </svg>
         <span>Consultar carta</span>
       </button>
-      <p class="hint" id="codeHint">Exemplos: OP01-001, ST01-001, EB01-001</p>
+      <p class="hint" id="codeHint">Exemplos: OP01-001, ST01-001, P-157-PP</p>
     </form>
 
     <div id="status" class="status" role="status" aria-live="polite" hidden></div>
@@ -187,10 +222,24 @@
         <span id="cardId" class="card-id"></span>
       </div>
       <h2 id="cardName" class="card-name"></h2>
+      <p id="cardNotice" class="card-notice" hidden></p>
       <div class="art-frame">
-        <img id="cardImage" class="card-image" alt="Imagem da carta" hidden>
+        <div id="artViewport" class="art-viewport" aria-label="Artes disponíveis da carta"></div>
         <div id="imageFallback" class="image-fallback" hidden>Imagem indisponível para esta carta.</div>
       </div>
+      <div class="art-controls" id="artControls" hidden>
+        <button id="artPrevious" class="art-arrow" type="button" aria-label="Arte anterior" disabled>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
+        <div class="art-middle">
+          <span id="artCounter" class="art-counter" role="status" aria-live="polite"></span>
+          <div id="artDots" class="art-dots" aria-label="Selecionar arte"></div>
+        </div>
+        <button id="artNext" class="art-arrow" type="button" aria-label="Próxima arte">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+        </button>
+      </div>
+      <p id="artHint" class="art-hint" hidden>Deslize a carta para os lados para ver as outras artes.</p>
       <div class="translation">
         <div class="translation-header"><h3>Efeito da carta</h3><span class="language-pill">PT-BR</span></div>
         <p id="translatedText" class="translated-text"></p>
@@ -224,8 +273,17 @@
     const result = document.querySelector('#result');
     const cardId = document.querySelector('#cardId');
     const cardName = document.querySelector('#cardName');
-    const cardImage = document.querySelector('#cardImage');
+    const cardNotice = document.querySelector('#cardNotice');
+    const artViewport = document.querySelector('#artViewport');
+    const artControls = document.querySelector('#artControls');
+    const artPrevious = document.querySelector('#artPrevious');
+    const artNext = document.querySelector('#artNext');
+    const artCounter = document.querySelector('#artCounter');
+    const artDots = document.querySelector('#artDots');
+    const artHint = document.querySelector('#artHint');
     const imageFallback = document.querySelector('#imageFallback');
+    let artIndex = 0;
+    let artCount = 0;
     const translatedText = document.querySelector('#translatedText');
     const originalText = document.querySelector('#originalText');
     const readButton = document.querySelector('#readButton');
@@ -320,36 +378,97 @@
       const packed = cleaned.replace(/[^A-Z0-9]/g, '');
       const match = packed.match(/^(OP|ST|EB|PRB)(\d{2})(\d{3})(P\d+)?$/);
       if (match) return `${match[1]}${match[2]}-${match[3]}${match[4] ? '_' + match[4].toLowerCase() : ''}`;
+      const promo = packed.match(/^P(\d{1,3})(PP)?$/);
+      if (promo) return `P-${promo[1].padStart(3, '0')}${promo[2] ? '-PP' : ''}`;
       return cleaned.trim().replace(/\s+/g, '');
     }
 
     function apiEndpoints(code) {
-      if (code.startsWith('ST')) {
-        return [`${API_URL}/decks/card/${encodeURIComponent(code)}/`];
+      if (/^P-\d+/.test(code)) {
+        const baseCode = code.match(/^P-\d+/)[0];
+        // Busca a versão solicitada antes da carta-base.
+        return [...new Set([code, baseCode])].map(lookupCode => ({
+          lookupCode, url: `${API_URL}/promos/card/${encodeURIComponent(lookupCode)}/`
+        }));
       }
-      if (code.startsWith('P-') || code.startsWith('PROMO')) {
-        return [`${API_URL}/promos/card/?card_id=${encodeURIComponent(code)}`];
-      }
-      return [`${API_URL}/sets/card/${encodeURIComponent(code)}/`];
+      const category = code.startsWith('ST') ? 'decks' : 'sets';
+      return [{ lookupCode: code, url: `${API_URL}/${category}/card/${encodeURIComponent(code)}/` }];
     }
 
-    function extractCard(json) {
-      if (Array.isArray(json)) return json[0] || null;
-      if (json && Array.isArray(json.data)) return json.data[0] || null;
-      if (json && json.data && typeof json.data === 'object') return json.data;
-      if (json && Array.isArray(json.results)) return json.results[0] || null;
-      return json && typeof json === 'object' && (json.card_set_id || json.card_name || json.card_text) ? json : null;
+    function extractCards(json, lookupCode) {
+      let cards = [];
+      if (Array.isArray(json)) cards = json;
+      else if (Array.isArray(json?.data)) cards = json.data;
+      else if (Array.isArray(json?.results)) cards = json.results;
+      else if (json?.data && typeof json.data === 'object') cards = [json.data];
+      else if (json && typeof json === 'object') cards = [json];
+      const baseCode = lookupCode.replace(/-PP$/i, '').toUpperCase();
+      return cards.filter(item => item && (item.card_set_id || item.card_name || item.card_text))
+        .filter(item => {
+          const itemCode = String(item.card_set_id || lookupCode).toUpperCase();
+          return itemCode === lookupCode || itemCode === baseCode ||
+            itemCode.replace(/-PP$/i, '') === baseCode;
+        });
+    }
+
+    function cardImageUrl(card) {
+      if (typeof card.card_image === 'string' && /^https:\/\//i.test(card.card_image)) {
+        return card.card_image;
+      }
+      if (card.card_image_id) {
+        return `https://en.onepiece-cardgame.com/images/cardlist/card/${encodeURIComponent(card.card_image_id)}.png`;
+      }
+      return typeof card.image_fallback === 'string' ? card.image_fallback : '';
     }
 
     async function getCard(code, signal) {
-      for (const url of apiEndpoints(code)) {
+      const cards = [];
+      const seen = new Set();
+      for (const { url, lookupCode } of apiEndpoints(code)) {
         const response = await fetch(url, { signal, headers: { Accept: 'application/json' } });
-        if (response.status === 404) continue;
+        if ([400, 404, 422].includes(response.status)) continue;
         if (!response.ok) throw new Error(`Erro na OPTCG API (HTTP ${response.status}).`);
-        const card = extractCard(await response.json());
-        if (card) return card;
+        for (const card of extractCards(await response.json(), lookupCode)) {
+          const imageKey = cardImageUrl(card);
+          // Repeticoes da mesma arte nao devem gerar slides duplicados.
+          const key = imageKey || `${card.card_set_id}|${card.card_name}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            cards.push(card);
+          }
+        }
+        // Para promos com sufixo, consulta tambem a carta-base para obter outras artes.
+        if (cards.length && !/^P-\d+-PP$/i.test(code)) break;
       }
-      throw new Error('Carta não encontrada. Confira o código informado.');
+      if (cards.length) {
+        const card = cards.find(item => String(item.card_set_id || '').toUpperCase() === code)
+          || cards[0];
+        const actualCode = String(card.card_set_id || code).toUpperCase();
+        return {
+          card,
+          arts: cards,
+          notice: actualCode !== code
+            ? `A versão ${code} não foi encontrada separadamente. Exibindo os dados da carta-base ${actualCode}.`
+            : ''
+        };
+      }
+      // Referencia da carta-base para promo ainda nao catalogada.
+      if (/^P-157(?:-PP)?$/.test(code)) {
+        const card = {
+          card_set_id: 'P-157',
+          card_name: 'Monkey.D.Luffy',
+          card_text: '[On Play] You may discard a card from your hand to play an Elbaph Character of cost 4 or less from your trash.',
+          card_text_pt: '[Ao Jogar] Você pode descartar 1 carta da sua mão para jogar até 1 Personagem do tipo {Elbaph}, com custo de 4 ou menos, da sua pilha de descarte.',
+          card_image: 'https://en.onepiece-cardgame.com/images/cardlist/card/P-157.png',
+          image_fallback: 'https://tcgplayer-cdn.tcgplayer.com/product/717555_in_800x800.jpg'
+        };
+        return {
+          card,
+          arts: [card],
+          notice: 'P-157 ainda não foi localizada na OPTCG API. Exibindo uma referência da carta-base obtida de catálogo público; a imagem pode não ser a edição P-157-PP.'
+        };
+      }
+      throw new Error('Carta não encontrada na OPTCG API. Confira o código ou tente a carta-base.');
     }
 
     function splitText(text) {
@@ -393,27 +512,90 @@
       return translation;
     }
 
-    function renderCard(card, code) {
+    function updateArtIndex(index) {
+      artIndex = Math.max(0, Math.min(artCount - 1, index));
+      artPrevious.disabled = artIndex === 0;
+      artNext.disabled = artIndex >= artCount - 1;
+      artCounter.textContent = `Arte ${artIndex + 1} de ${artCount}`;
+      for (const [i, dot] of Array.from(artDots.children).entries()) {
+        dot.setAttribute('aria-current', String(i === artIndex));
+      }
+    }
+
+    function scrollToArt(index) {
+      if (index < 0 || index >= artCount) return;
+      artViewport.scrollTo({ left: index * artViewport.clientWidth, behavior: 'smooth' });
+      updateArtIndex(index);
+    }
+
+    artPrevious.addEventListener('click', () => scrollToArt(artIndex - 1));
+    artNext.addEventListener('click', () => scrollToArt(artIndex + 1));
+    artViewport.addEventListener('scroll', () => {
+      if (!artCount || !artViewport.clientWidth) return;
+      updateArtIndex(Math.round(artViewport.scrollLeft / artViewport.clientWidth));
+    }, { passive: true });
+
+    function renderCard(card, arts, code, notice = '') {
       stopReading();
       readButton.disabled = true;
       cardId.textContent = card.card_set_id || code;
       cardName.textContent = card.card_name || card.name || 'Carta sem nome';
+      cardNotice.textContent = notice;
+      cardNotice.hidden = !notice;
       originalText.textContent = String(card.card_text || 'Nenhum efeito informado.');
       translatedText.textContent = 'Traduzindo...';
-      const url = card.card_image || (card.card_image_id
-        ? `https://en.onepiece-cardgame.com/images/cardlist/card/${encodeURIComponent(card.card_image_id)}.png`
-        : '');
-      cardImage.hidden = true;
-      imageFallback.hidden = true;
-      cardImage.removeAttribute('src');
-      if (url && /^https:\/\//i.test(url)) {
-        cardImage.alt = `Carta ${cardName.textContent}, código ${cardId.textContent}`;
-        cardImage.onload = () => { cardImage.hidden = false; imageFallback.hidden = true; };
-        cardImage.onerror = () => { cardImage.hidden = true; imageFallback.hidden = false; };
-        cardImage.src = url;
-      } else {
-        imageFallback.hidden = false;
-      }
+
+      artViewport.replaceChildren();
+      artDots.replaceChildren();
+      artViewport.scrollLeft = 0;
+      const unique = new Set();
+      const availableArts = arts.filter(item => {
+        const url = cardImageUrl(item);
+        if (!url || unique.has(url)) return false;
+        unique.add(url);
+        return true;
+      });
+      artCount = availableArts.length;
+      artIndex = 0;
+      imageFallback.hidden = artCount > 0;
+      artControls.hidden = artCount <= 1;
+      artHint.hidden = artCount <= 1;
+
+      availableArts.forEach((item, index) => {
+        const slide = document.createElement('div');
+        slide.className = 'art-slide';
+        slide.setAttribute('aria-label', `Arte ${index + 1} de ${artCount}`);
+        const img = document.createElement('img');
+        img.className = 'card-image';
+        img.alt = `${item.card_name || cardName.textContent}, arte ${index + 1} de ${artCount}`;
+        img.loading = index ? 'lazy' : 'eager';
+        img.decoding = 'async';
+        img.draggable = false;
+        const primaryUrl = cardImageUrl(item);
+        img.onerror = () => {
+          if (item.image_fallback && img.src !== item.image_fallback) {
+            img.src = item.image_fallback;
+            return;
+          }
+          const missing = document.createElement('div');
+          missing.className = 'image-fallback';
+          missing.textContent = 'Imagem indisponível para esta arte.';
+          img.replaceWith(missing);
+        };
+        img.src = primaryUrl;
+        slide.append(img);
+        artViewport.append(slide);
+
+        if (artCount > 1) {
+          const dot = document.createElement('button');
+          dot.type = 'button';
+          dot.className = 'art-dot';
+          dot.setAttribute('aria-label', `Ver arte ${index + 1}`);
+          dot.addEventListener('click', () => scrollToArt(index));
+          artDots.append(dot);
+        }
+      });
+      if (artCount) updateArtIndex(0);
       result.hidden = false;
     }
 
@@ -421,8 +603,8 @@
       event.preventDefault();
       const code = normalizeCode(input.value);
       input.value = code;
-      if (!/^(OP|ST|EB|PRB)\d{2}-\d{3}(?:_p\d+)?$|^P-\d+$/i.test(code)) {
-        showStatus('Use um código como OP01-001 ou ST01-001.', 'error');
+      if (!/^(?:(?:OP|ST|EB|PRB)\d{2}-\d{3}(?:[_-]P\d+)?|P-\d{1,3}(?:-PP)?)$/i.test(code)) {
+        showStatus('Use um código como OP01-001, ST01-001 ou P-157-PP.', 'error');
         return;
       }
       requestController?.abort();
@@ -435,12 +617,13 @@
       result.hidden = true;
       showStatus('Buscando carta na OPTCG API...', 'loading');
       try {
-        const card = await getCard(code, signal);
+        const { card, arts, notice } = await getCard(code, signal);
         if (currentRequest !== requestNumber) return;
-        renderCard(card, code);
+        renderCard(card, arts, code, notice);
         showStatus('Traduzindo efeito para português...', 'loading');
         try {
-          const translation = await translateText(String(card.card_text || ''), signal);
+          const translation = card.card_text_pt
+            || await translateText(String(card.card_text || ''), signal);
           if (signal.aborted || currentRequest !== requestNumber) return;
           translatedText.textContent = translation;
           readButton.disabled = !speechSupported;

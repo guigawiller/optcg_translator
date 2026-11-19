@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1725">
+  <meta name="description" content="Consulte cartas de One Piece TCG pelo código e leia seus efeitos em português.">
+  <title>Leitor de Cartas | One Piece TCG</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1725;
+      --surface: #14273a;
+      --surface-2: #1a3147;
+      --line: #31465a;
+      --text: #f8f5ed;
+      --muted: #9faebc;
+      --gold: #f0cb78;
+      --gold-dark: #b88d45;
+      --error: #ffa6a1;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      background: radial-gradient(ellipse 110% 460px at 50% -120px, #25455e 0%, var(--bg) 78%);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.5;
+    }
+    button, input { font: inherit; }
+    button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    button:focus-visible, input:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+    .page {
+      max-width: 530px;
+      min-height: 100dvh;
+      margin: 0 auto;
+      padding: max(27px, env(safe-area-inset-top)) 18px max(28px, env(safe-area-inset-bottom));
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-symbol {
+      display: grid; place-items: center; width: 43px; height: 43px;
+      border: 1px solid #5e5947; border-radius: 13px;
+      background: #2c332f; color: var(--gold);
+    }
+    .brand-kicker { margin: 0; color: var(--gold); font-size: 10px; font-weight: 800; letter-spacing: 2.8px; }
+    .brand-name { margin: 2px 0 0; font-size: 17px; font-weight: 800; letter-spacing: .2px; }
+    h1 { font-size: clamp(28px, 7.7vw, 37px); line-height: 1.12; letter-spacing: -1.3px; margin: 37px 0 10px; }
+    h1 span { color: var(--gold); }
+    .intro { margin: 0 0 25px; color: var(--muted); font-size: 14px; }
+    .search-panel {
+      padding: 16px;
+      background: rgba(20, 39, 58, .84);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      box-shadow: 0 15px 30px #00000020;
+    }
+    label { display: block; font-size: 12px; font-weight: 800; letter-spacing: .4px; margin-bottom: 9px; }
+    .input-wrap {
+      display: flex; align-items: center; gap: 8px; height: 56px;
+      border: 1px solid #536176; border-radius: 13px; padding: 5px 7px 5px 15px;
+      background: #0d1c2d;
+    }
+    .input-wrap:focus-within { border-color: var(--gold); }
+    input {
+      flex: 1; width: 0; min-width: 0; color: var(--text); background: transparent;
+      border: 0; outline: none !important; font-size: 18px; font-weight: 700;
+      letter-spacing: .8px; text-transform: uppercase;
+    }
+    input::placeholder { color: #77899c; opacity: 1; font-weight: 500; }
+    .voice-button {
+      flex: 0 0 43px; display: grid; place-items: center; width: 43px; height: 43px;
+      padding: 0; border: 1px solid #4b5f71; border-radius: 10px;
+      color: var(--gold); background: var(--surface-2);
+    }
+    .voice-button[disabled] { opacity: .4; cursor: not-allowed; }
+    .voice-button.listening { background: #70433e; color: white; border-color: #de9389; animation: pulse 1.1s ease-in-out infinite; }
+    @keyframes pulse { 50% { box-shadow: 0 0 0 5px #d990862b; } }
+    .submit-button {
+      width: 100%; height: 52px; display: flex; justify-content: center;
+      align-items: center; gap: 9px; margin-top: 11px; border: 0; border-radius: 12px;
+      background: linear-gradient(180deg, #f4d58d 0%, #dfb765 100%);
+      color: #20232b; font-weight: 850; font-size: 15px;
+    }
+    .submit-button:disabled { opacity: .65; cursor: wait; }
+    .hint { margin: 12px 2px 0; font-size: 12px; color: var(--muted); }
+    .status { display: flex; align-items: center; gap: 9px; margin: 17px 2px 0; font-size: 13px; color: var(--muted); }
+    .status[hidden], .result[hidden], .image-fallback[hidden] { display: none; }
+    .status.error { color: var(--error); }
+    .spinner {
+      width: 16px; height: 16px; border: 2px solid #ffffff44; border-top-color: var(--gold);
+      border-radius: 50%; animation: spin .8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .result { margin-top: 27px; animation: reveal .27s ease-out; }
+    @keyframes reveal { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+    .result-topline { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 7px; }
+    .eyebrow { color: var(--gold); font-size: 11px; font-weight: 850; letter-spacing: 1.7px; text-transform: uppercase; }
+    .card-id { color: var(--muted); font-size: 12px; font-weight: 800; letter-spacing: .6px; }
+    .card-name { font-size: 24px; line-height: 1.2; letter-spacing: -.5px; margin: 0 0 17px; overflow-wrap: anywhere; }
+    .art-frame {
+      display: flex; justify-content: center; align-items: center; position: relative;
+      min-height: 235px; padding: 15px; border: 1px solid #425166; border-radius: 19px;
+      background: radial-gradient(circle at 50% 40%, #34536c 0%, #142638 67%);
+    }
+    .card-image { display: block; width: min(100%, 292px); height: auto; aspect-ratio: 5 / 7; object-fit: contain;
+      border-radius: 12px; box-shadow: 0 9px 25px #00000059; }
+    .image-fallback { color: var(--muted); font-size: 13px; text-align: center; padding: 30px; }
+    .translation {
+      margin-top: 16px; padding: 20px 18px;
+      background: #f6f1e4; border: 1px solid #ddd3bb; border-radius: 18px;
+      color: #202938;
+    }
+    .translation-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .translation-header h3 { margin: 0; font-size: 12px; color: #775d32; letter-spacing: 1.6px; text-transform: uppercase; }
+    .language-pill { font-size: 11px; font-weight: 850; border-radius: 999px; padding: 4px 9px; background: #e7d8b9; color: #5b482d; }
+    .translated-text { margin: 16px 0 0; font-size: 17px; line-height: 1.66; white-space: pre-line; overflow-wrap: anywhere; }
+    .original { margin-top: 14px; border-top: 1px solid #d8ccb5; padding-top: 11px; }
+    .original summary { color: #6b634f; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .original p { margin: 10px 0 0; white-space: pre-line; font-size: 13px; line-height: 1.6; color: #636b78; overflow-wrap: anywhere; }
+    footer { text-align: center; margin: 33px 0 0; color: #74889c; font-size: 11px; }
+    footer a { color: #b6c6d6; }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; } }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="brand">
+      <div class="brand-symbol" aria-hidden="true">
+        <svg viewBox="0 0 40 40" width="29" height="29" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round">
+          <path d="M13 22c1-2 1-10 7-10s6 8 7 10"/>
+          <ellipse cx="20" cy="24" rx="16" ry="5"/>
+          <path d="M13 19c4 3 10 3 14 0" stroke="#e99682" stroke-width="3"/>
+        </svg>
+      </div>
+      <div>
+        <p class="brand-kicker">ONE PIECE TCG</p>
+        <p class="brand-name">Leitor de Cartas</p>
+      </div>
+    </header>
+
+    <h1>Suas cartas.<br><span>Em português.</span></h1>
+    <p class="intro">Digite ou fale o código da carta para consultar o efeito traduzido.</p>
+
+    <form class="search-panel" id="searchForm" autocomplete="off">
+      <label for="cardCode">Código da carta (card_set_id)</label>
+      <div class="input-wrap">
+        <input id="cardCode" name="cardCode" type="text" placeholder="Ex.: OP01-001" inputmode="text"
+               autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="35" required
+               aria-describedby="codeHint">
+        <button class="voice-button" type="button" id="micButton" aria-label="Falar código da carta" title="Falar código">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5m-4 0h8"/>
+          </svg>
+        </button>
+      </div>
+      <button type="submit" class="submit-button" id="searchButton">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>
+        </svg>
+        <span>Consultar carta</span>
+      </button>
+      <p class="hint" id="codeHint">Exemplos: OP01-001, ST01-001, EB01-001</p>
+    </form>
+
+    <div id="status" class="status" role="status" aria-live="polite" hidden></div>
+
+    <section id="result" class="result" aria-label="Carta encontrada" hidden>
+      <div class="result-topline">
+        <span class="eyebrow">CARTA ENCONTRADA</span>
+        <span id="cardId" class="card-id"></span>
+      </div>
+      <h2 id="cardName" class="card-name"></h2>
+      <div class="art-frame">
+        <img id="cardImage" class="card-image" alt="Imagem da carta" hidden>
+        <div id="imageFallback" class="image-fallback" hidden>Imagem indisponível para esta carta.</div>
+      </div>
+      <div class="translation">
+        <div class="translation-header"><h3>Efeito da carta</h3><span class="language-pill">PT-BR</span></div>
+        <p id="translatedText" class="translated-text"></p>
+        <details class="original">
+          <summary>Ver texto original em inglês</summary>
+          <p id="originalText"></p>
+        </details>
+      </div>
+    </section>
+
+    <footer>Dados: <a href="https://optcgapi.com/" target="_blank" rel="noopener noreferrer">OPTCG API</a> · Tradução: MyMemory</footer>
+  </main>
+  <script>
+    'use strict';
+
+    const API_URL = 'https://optcgapi.com/api';
+    const form = document.querySelector('#searchForm');
+    const input = document.querySelector('#cardCode');
+    const micButton = document.querySelector('#micButton');
+    const searchButton = document.querySelector('#searchButton');
+    const status = document.querySelector('#status');
+    const result = document.querySelector('#result');
+    const cardId = document.querySelector('#cardId');
+    const cardName = document.querySelector('#cardName');
+    const cardImage = document.querySelector('#cardImage');
+    const imageFallback = document.querySelector('#imageFallback');
+    const translatedText = document.querySelector('#translatedText');
+    const originalText = document.querySelector('#originalText');
+    const textEncoder = new TextEncoder();
+    const translationCache = new Map();
+    let requestController = null;
+    let requestNumber = 0;
+
+    function showStatus(message, type = 'info') {
+      status.hidden = !message;
+      status.className = `status ${type === 'error' ? 'error' : ''}`;
+      status.replaceChildren();
+      if (type === 'loading') {
+        const spinner = document.createElement('span');
+        spinner.className = 'spinner';
+        spinner.setAttribute('aria-hidden', 'true');
+        status.append(spinner);
+      }
+      status.append(document.createTextNode(message));
+    }
+
+    function normalizeCode(value) {
+      // Reconhecimento de voz pode transcrever os números como palavras.
+      const digits = { ZERO: '0', UM: '1', UMA: '1', DOIS: '2', DUAS: '2', TRES: '3',
+        QUATRO: '4', CINCO: '5', SEIS: '6', SETE: '7', OITO: '8', NOVE: '9' };
+      let cleaned = String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+      cleaned = cleaned.replace(/\bO\s+PE\b/g, 'OP').replace(/\bESSE\s+TE\b/g, 'ST');
+      cleaned = cleaned.replace(/\b(ZERO|UM|UMA|DOIS|DUAS|TRES|QUATRO|CINCO|SEIS|SETE|OITO|NOVE)\b/g,
+        token => digits[token]);
+      cleaned = cleaned.replace(/\b(TRACO|HIFEN|MENOS)\b/g, '-');
+      const packed = cleaned.replace(/[^A-Z0-9]/g, '');
+      const match = packed.match(/^(OP|ST|EB|PRB)(\d{2})(\d{3})(P\d+)?$/);
+      if (match) return `${match[1]}${match[2]}-${match[3]}${match[4] ? '_' + match[4].toLowerCase() : ''}`;
+      return cleaned.trim().replace(/\s+/g, '');
+    }
+
+    function apiEndpoints(code) {
+      if (code.startsWith('ST')) {
+        return [`${API_URL}/decks/card/${encodeURIComponent(code)}/`];
+      }
+      if (code.startsWith('P-') || code.startsWith('PROMO')) {
+        return [`${API_URL}/promos/card/?card_id=${encodeURIComponent(code)}`];
+      }
+      return [`${API_URL}/sets/card/${encodeURIComponent(code)}/`];
+    }
+
+    function extractCard(json) {
+      if (Array.isArray(json)) return json[0] || null;
+      if (json && Array.isArray(json.data)) return json.data[0] || null;
+      if (json && json.data && typeof json.data === 'object') return json.data;
+      if (json && Array.isArray(json.results)) return json.results[0] || null;
+      return json && typeof json === 'object' && (json.card_set_id || json.card_name || json.card_text) ? json : null;
+    }
+
+    async function getCard(code, signal) {
+      for (const url of apiEndpoints(code)) {
+        const response = await fetch(url, { signal, headers: { Accept: 'application/json' } });
+        if (response.status === 404) continue;
+        if (!response.ok) throw new Error(`Erro na OPTCG API (HTTP ${response.status}).`);
+        const card = extractCard(await response.json());
+        if (card) return card;
+      }
+      throw new Error('Carta não encontrada. Confira o código informado.');
+    }
+
+    function splitText(text) {
+      // A MyMemory aceita até 500 bytes por consulta; usa margem de segurança.
+      const pieces = [];
+      let current = '';
+      const words = text.match(/\S+\s*/g) || [text];
+      for (const word of words) {
+        if (current && textEncoder.encode(current + word).length > 440) {
+          pieces.push(current.trim());
+          current = '';
+        }
+        current += word;
+      }
+      if (current.trim()) pieces.push(current.trim());
+      return pieces;
+    }
+
+    function decodeEntities(text) {
+      const textarea = document.createElement('textarea');
+      textarea.innerHTML = text;
+      return textarea.value;
+    }
+
+    async function translateText(text, signal) {
+      if (!text.trim()) return 'Esta carta não possui texto de efeito.';
+      if (translationCache.has(text)) return translationCache.get(text);
+      const translated = [];
+      for (const piece of splitText(text)) {
+        const params = new URLSearchParams({ q: piece, langpair: 'en|pt-BR' });
+        const response = await fetch(`https://api.mymemory.translated.net/get?${params}`, { signal });
+        if (!response.ok) throw new Error(`Serviço de tradução indisponível (HTTP ${response.status}).`);
+        const body = await response.json();
+        if (Number(body.responseStatus) !== 200 || !body.responseData?.translatedText) {
+          throw new Error('O serviço de tradução não conseguiu processar o efeito.');
+        }
+        translated.push(decodeEntities(body.responseData.translatedText));
+      }
+      const translation = translated.join(' ').trim();
+      translationCache.set(text, translation);
+      return translation;
+    }
+
+    function renderCard(card, code) {
+      cardId.textContent = card.card_set_id || code;
+      cardName.textContent = card.card_name || card.name || 'Carta sem nome';
+      originalText.textContent = String(card.card_text || 'Nenhum efeito informado.');
+      translatedText.textContent = 'Traduzindo...';
+      const url = card.card_image || (card.card_image_id
+        ? `https://en.onepiece-cardgame.com/images/cardlist/card/${encodeURIComponent(card.card_image_id)}.png`
+        : '');
+      cardImage.hidden = true;
+      imageFallback.hidden = true;
+      cardImage.removeAttribute('src');
+      if (url && /^https:\/\//i.test(url)) {
+        cardImage.alt = `Carta ${cardName.textContent}, código ${cardId.textContent}`;
+        cardImage.onload = () => { cardImage.hidden = false; imageFallback.hidden = true; };
+        cardImage.onerror = () => { cardImage.hidden = true; imageFallback.hidden = false; };
+        cardImage.src = url;
+      } else {
+        imageFallback.hidden = false;
+      }
+      result.hidden = false;
+    }
+
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const code = normalizeCode(input.value);
+      input.value = code;
+      if (!/^(OP|ST|EB|PRB)\d{2}-\d{3}(?:_p\d+)?$|^P-\d+$/i.test(code)) {
+        showStatus('Use um código como OP01-001 ou ST01-001.', 'error');
+        return;
+      }
+      requestController?.abort();
+      requestController = new AbortController();
+      const currentRequest = ++requestNumber;
+      const signal = requestController.signal;
+      searchButton.disabled = true;
+      result.hidden = true;
+      showStatus('Buscando carta na OPTCG API...', 'loading');
+      try {
+        const card = await getCard(code, signal);
+        if (currentRequest !== requestNumber) return;
+        renderCard(card, code);
+        showStatus('Traduzindo efeito para português...', 'loading');
+        try {
+          translatedText.textContent = await translateText(String(card.card_text || ''), signal);
+          if (currentRequest === requestNumber) showStatus('');
+        } catch (error) {
+          if (signal.aborted) return;
+          translatedText.textContent = 'Não foi possível traduzir automaticamente. Consulte o texto original abaixo.';
+          showStatus(error.message || 'Erro na tradução.', 'error');
+        }
+      } catch (error) {
+        if (signal.aborted || currentRequest !== requestNumber) return;
+        showStatus(error instanceof TypeError
+          ? 'Falha de conexão ou bloqueio CORS pela API. Tente abrir a página via HTTPS.'
+          : error.message, 'error');
+      } finally {
+        if (currentRequest === requestNumber) searchButton.disabled = false;
+      }
+    });
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      micButton.disabled = true;
+      micButton.title = 'Reconhecimento de voz não disponível neste navegador';
+    } else {
+      const recognition = new SpeechRecognition();
+      recognition.lang = 'pt-BR';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      recognition.continuous = false;
+      let listening = false;
+
+      micButton.addEventListener('click', () => {
+        if (listening) { recognition.stop(); return; }
+        try { recognition.start(); }
+        catch { showStatus('Não foi possível iniciar o microfone.', 'error'); }
+      });
+      recognition.onstart = () => {
+        listening = true;
+        micButton.classList.add('listening');
+        micButton.setAttribute('aria-label', 'Parar reconhecimento de voz');
+        showStatus('Ouvindo... diga, por exemplo, OP zero um, zero zero um.');
+      };
+      recognition.onend = () => {
+        listening = false;
+        micButton.classList.remove('listening');
+        micButton.setAttribute('aria-label', 'Falar código da carta');
+        if (!searchButton.disabled && status.textContent?.startsWith('Ouvindo')) showStatus('');
+      };
+      recognition.onerror = event => {
+        if (event.error === 'aborted') return;
+        const message = event.error === 'not-allowed'
+          ? 'Microfone bloqueado. Autorize o acesso e use HTTPS.'
+          : event.error === 'no-speech'
+            ? 'Nenhuma fala detectada. Tente novamente.'
+            : 'Não foi possível reconhecer a fala. Digite o código.';
+        showStatus(message, 'error');
+      };
+      recognition.onresult = event => {
+        input.value = normalizeCode(event.results[0][0].transcript);
+        form.requestSubmit();
+      };
+    }
+  </script>
+</body>
+</html>

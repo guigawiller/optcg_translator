@@ -118,6 +118,18 @@
     .translation-header h3 { margin: 0; font-size: 12px; color: #775d32; letter-spacing: 1.6px; text-transform: uppercase; }
     .language-pill { font-size: 11px; font-weight: 850; border-radius: 999px; padding: 4px 9px; background: #e7d8b9; color: #5b482d; }
     .translated-text { margin: 16px 0 0; font-size: 17px; line-height: 1.66; white-space: pre-line; overflow-wrap: anywhere; }
+    .read-button {
+      display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+      margin-top: 18px; min-height: 46px; padding: 10px 15px;
+      border: 1px solid #b89b64; border-radius: 11px;
+      color: #342916; background: #eddfbf;
+      font-size: 14px; font-weight: 800;
+    }
+    .read-button:focus-visible { outline: 3px solid #986c23; outline-offset: 3px; }
+    .read-button:disabled { opacity: .55; cursor: not-allowed; }
+    .read-button.is-speaking { background: #d7c49c; }
+    .read-button svg { flex: 0 0 19px; }
+    .read-status { margin: 8px 0 0; color: #776342; font-size: 12px; }
     .original { margin-top: 14px; border-top: 1px solid #d8ccb5; padding-top: 11px; }
     .original summary { color: #6b634f; font-size: 12px; font-weight: 700; cursor: pointer; }
     .original p { margin: 10px 0 0; white-space: pre-line; font-size: 13px; line-height: 1.6; color: #636b78; overflow-wrap: anywhere; }
@@ -182,6 +194,15 @@
       <div class="translation">
         <div class="translation-header"><h3>Efeito da carta</h3><span class="language-pill">PT-BR</span></div>
         <p id="translatedText" class="translated-text"></p>
+        <button id="readButton" class="read-button" type="button" aria-pressed="false" disabled>
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 5 6 9H3v6h3l5 4V5Z"/>
+            <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5a10 10 0 0 1 0 14"/>
+          </svg>
+          <span id="readButtonLabel">Ouvir tradução</span>
+        </button>
+        <p id="readStatus" class="read-status" role="status" aria-live="polite" hidden></p>
         <details class="original">
           <summary>Ver texto original em inglês</summary>
           <p id="originalText"></p>
@@ -207,6 +228,68 @@
     const imageFallback = document.querySelector('#imageFallback');
     const translatedText = document.querySelector('#translatedText');
     const originalText = document.querySelector('#originalText');
+    const readButton = document.querySelector('#readButton');
+    const readButtonLabel = document.querySelector('#readButtonLabel');
+    const readStatus = document.querySelector('#readStatus');
+    const speechSupported = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+    let activeUtterance = null;
+
+    function updateReadButton(speaking) {
+      readButton.classList.toggle('is-speaking', speaking);
+      readButton.setAttribute('aria-pressed', String(speaking));
+      readButtonLabel.textContent = speaking ? 'Parar leitura' : 'Ouvir tradução';
+    }
+
+    function stopReading() {
+      activeUtterance = null;
+      if (speechSupported) window.speechSynthesis.cancel();
+      updateReadButton(false);
+      readStatus.hidden = true;
+      readStatus.textContent = '';
+    }
+
+    readButton.addEventListener('click', () => {
+      if (!speechSupported) return;
+      if (activeUtterance) {
+        stopReading();
+        return;
+      }
+      const text = translatedText.textContent.trim();
+      if (!text || readButton.disabled) return;
+
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'pt-BR';
+      utterance.rate = 0.95;
+      utterance.pitch = 1;
+      const voices = window.speechSynthesis.getVoices();
+      const portugueseVoice = voices.find(voice => voice.lang.toLowerCase() === 'pt-br')
+        || voices.find(voice => voice.lang.toLowerCase().startsWith('pt'));
+      if (portugueseVoice) utterance.voice = portugueseVoice;
+
+      utterance.onend = () => {
+        if (activeUtterance !== utterance) return;
+        activeUtterance = null;
+        updateReadButton(false);
+      };
+      utterance.onerror = event => {
+        if (activeUtterance !== utterance) return;
+        activeUtterance = null;
+        updateReadButton(false);
+        if (!['canceled', 'interrupted'].includes(event.error)) {
+          readStatus.textContent = 'Não foi possível reproduzir o áudio neste navegador.';
+          readStatus.hidden = false;
+        }
+      };
+      window.speechSynthesis.cancel();
+      activeUtterance = utterance;
+      updateReadButton(true);
+      readStatus.hidden = true;
+      window.speechSynthesis.speak(utterance);
+    });
+
+    if (!speechSupported) {
+      readButton.title = 'Leitura em voz alta indisponível neste navegador';
+    }
     const textEncoder = new TextEncoder();
     const translationCache = new Map();
     let requestController = null;
@@ -311,6 +394,8 @@
     }
 
     function renderCard(card, code) {
+      stopReading();
+      readButton.disabled = true;
       cardId.textContent = card.card_set_id || code;
       cardName.textContent = card.card_name || card.name || 'Carta sem nome';
       originalText.textContent = String(card.card_text || 'Nenhum efeito informado.');
@@ -341,6 +426,8 @@
         return;
       }
       requestController?.abort();
+      stopReading();
+      readButton.disabled = true;
       requestController = new AbortController();
       const currentRequest = ++requestNumber;
       const signal = requestController.signal;
@@ -353,8 +440,11 @@
         renderCard(card, code);
         showStatus('Traduzindo efeito para português...', 'loading');
         try {
-          translatedText.textContent = await translateText(String(card.card_text || ''), signal);
-          if (currentRequest === requestNumber) showStatus('');
+          const translation = await translateText(String(card.card_text || ''), signal);
+          if (signal.aborted || currentRequest !== requestNumber) return;
+          translatedText.textContent = translation;
+          readButton.disabled = !speechSupported;
+          showStatus('');
         } catch (error) {
           if (signal.aborted) return;
           translatedText.textContent = 'Não foi possível traduzir automaticamente. Consulte o texto original abaixo.';

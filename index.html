@@ -179,14 +179,14 @@
     #scanHelp,#scanMessage {font-size:14px;margin:12px 0}
     #scanHelp b {color:var(--gold);white-space:nowrap}
     #scanMessage {color:#cad7e4;min-height:1.5em}
-    #preview {position:relative;overflow:hidden;background:#060e19;border-radius:14px; aspect-ratio:1.45}
-    #preview video {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;display:block}
-    #guide {position:absolute;inset:12% 4%;border:2px dashed var(--gold);border-radius:9px;pointer-events:none}
+    #preview {overflow:auto;max-height:43dvh;border-radius:12px;overscroll-behavior:contain}
+    #photoBox {position:relative;overflow:hidden}
+    #zoom {display:flex;gap:8px;margin-top:10px}
+    #zoom button {flex:1;min-height:44px;border-radius:12px;background:var(--surface-2);color:var(--text);border:1px solid var(--line);font-weight:700}
+    #zoom button[aria-pressed=true] {background:var(--gold);color:var(--bg)}
     #manualCode {background:none;border:none;color:var(--gold);width:100%;padding:13px 0 0;min-height:44px;font-weight:650}
     @media(max-width:360px){.input-wrap{gap:4px;padding-left:7px} #cardCode{font-size:16px;letter-spacing:0}.search-panel{padding:12px}}
     #still {display:block;width:100%;height:auto;cursor:crosshair;touch-action:manipulation}
-    #preview.frozen {aspect-ratio:auto}
-    .frozen video,.frozen #guide {display:none!important}
     #target {position:absolute;pointer-events:none;border:2px solid var(--gold);border-radius:6px;box-shadow:0 0 0 600px #02091580}
     #retake {width:100%;min-height:46px;background:var(--surface-2);color:var(--gold);border:1px solid var(--line);border-radius:12px;font-weight:700}
     #scanner {max-height:94dvh;overflow-y:auto}
@@ -288,17 +288,22 @@
     <dialog id="scanner" aria-labelledby="scanTitle" aria-describedby="scanHelp">
       <button type="button" class="voice-button" id="closeScan" aria-label="Fechar câmera">×</button>
       <div class="eyebrow">Busca por câmera</div>
-      <h2 id="scanTitle">Leia o código da carta</h2>
-      <p id="scanHelp">Enquadre <strong>toda a parte inferior da carta</strong>, incluindo o nome e o código (ex.: <b>OP18-022</b>). Mantenha distância suficiente para a câmera focar. Não precisa centralizar o código.</p>
-      <div id="preview">
-        <video muted playsinline autoplay></video>
-        <div id="guide"></div>
-        <canvas id="still" hidden aria-label="Foto da carta. Toque no código para identificar."></canvas>
-        <div id="target" hidden></div>
+      <input type="file" id="cameraFile" accept="image/*" capture="environment" hidden>
+      <h2 id="scanTitle">Toque no código da carta</h2>
+      <p id="scanHelp">Se o código estiver pequeno, amplie e arraste a foto. Toque no centro do código, como <b>OP06-118</b>.</p>
+      <div id="preview" hidden>
+        <div id="photoBox">
+          <img id="still" alt="Foto da carta" draggable="false">
+          <div id="target" hidden></div>
+        </div>
+      </div>
+      <div id="zoom" role="group" aria-label="Ampliar foto" hidden>
+        <button type="button" data-scale="1">1×</button>
+        <button type="button" data-scale="2">2×</button>
+        <button type="button" data-scale="4">4×</button>
       </div>
       <p id="scanMessage" role="status"></p>
-      <button type="button" class="submit-button" id="captureCode" disabled>Tirar foto</button>
-      <button type="button" id="retake" hidden>Tirar outra foto</button>
+      <button type="button" id="retake">Tirar outra foto</button>
       <button type="button" id="manualCode">Digitar código</button>
     </dialog>
   <script>
@@ -728,82 +733,81 @@
         form.requestSubmit();
       };
     }
-    // OCR local progressivo da imagem inteira e de regiões sobrepostas.
+    // A câmera nativa devolve um arquivo. Só os recortes selecionados vão para o OCR local.
     const scanner = document.querySelector('#scanner');
     const camera = document.querySelector('#cameraButton');
-    const video = scanner.querySelector('video');
-    const guide = scanner.querySelector('#guide');
-    const capture = scanner.querySelector('#captureCode');
-    const message = scanner.querySelector('#scanMessage');
-    let session = 0, worker, loadingOCR, scanning = false;
-
+    const picker = scanner.querySelector('#cameraFile');
     const still = scanner.querySelector('#still');
     const preview = scanner.querySelector('#preview');
     const target = scanner.querySelector('#target');
     const retake = scanner.querySelector('#retake');
-    const title = scanner.querySelector('#scanTitle');
-    const help = scanner.querySelector('#scanHelp');
-    const initialHelp = help.innerHTML;
+    const message = scanner.querySelector('#scanMessage');
+    const zoom = scanner.querySelector('#zoom');
+    const box = scanner.querySelector('#photoBox');
+    let session = 0, worker, loadingOCR, scanning = false, photoURL, magnification = 1;
 
-    function stopStream() {
-      video.srcObject?.getTracks().forEach(track => track.stop());
-      video.srcObject = null;
-    }
-    function releaseCamera() {
+    function clearPhoto() {
       session++;
-      stopStream();
-      still.width = still.height = 0;
-      target.hidden = still.hidden = retake.hidden = true;
-      preview.classList.remove('frozen');
-      capture.hidden = false;
       if (scanning) { worker?.terminate(); worker = null; }
       scanning = false;
-      capture.disabled = true;
+      still.removeAttribute('src');
+      if (photoURL) URL.revokeObjectURL(photoURL);
+      photoURL = null;
+      preview.hidden = zoom.hidden = target.hidden = true;
+      retake.disabled = false;
     }
     function dismissCamera() {
-      releaseCamera();
+      clearPhoto();
       scanner.close();
     }
-    scanner.oncancel = releaseCamera;
-    document.querySelector('#closeScan').onclick = dismissCamera;
-    document.querySelector('#manualCode').onclick = () => { dismissCamera(); input.focus(); input.select(); };
+    scanner.oncancel = clearPhoto;
+    scanner.querySelector('#closeScan').onclick = dismissCamera;
+    scanner.querySelector('#manualCode').onclick = () => { dismissCamera(); input.focus(); input.select(); };
     window.addEventListener('pagehide', () => { dismissCamera(); worker?.terminate(); worker = null; });
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden && scanner.open) dismissCamera();
-    });
 
-    camera.onclick = retake.onclick = async () => {
-      releaseCamera();
-      title.textContent = 'Fotografe a parte inferior';
-      help.innerHTML = initialHelp;
+    camera.onclick = retake.onclick = () => {
       stopReading();
-      const id = ++session;
+      picker.value = '';
+      picker.click();
+    };
+    function setZoom(level, reset=false) {
+      const cx = reset ? .5 : (preview.scrollLeft+preview.clientWidth/2)/box.offsetWidth;
+      const cy = reset ? .5 : (preview.scrollTop+preview.clientHeight/2)/box.offsetHeight;
+      magnification = level;
+      box.style.width = (level*100)+'%';
+      preview.scrollLeft = cx*box.offsetWidth-preview.clientWidth/2;
+      preview.scrollTop = reset ? Math.max(0,box.offsetHeight-preview.clientHeight) : cy*box.offsetHeight-preview.clientHeight/2;
+      for (const item of zoom.children) item.setAttribute('aria-pressed',String(+item.dataset.scale===level));
+    }
+    zoom.onclick = event => {
+      if (event.target.dataset.scale && !scanning) setZoom(+event.target.dataset.scale);
+    };
+    picker.onchange = async () => {
+      const file = picker.files[0];
+      if (!file) return;
+      clearPhoto();
+      const id = session;
+      picker.value = '';
       if (!scanner.open) scanner.showModal();
-      message.textContent = 'Aguardando acesso à câmera…';
+      message.textContent = 'Abrindo a foto…';
       try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          message.textContent = 'Abra em HTTPS num navegador com acesso à câmera.';
-          return;
-        }
-        const stream = await navigator.mediaDevices.getUserMedia({audio:false,video:{
-          facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}
-        }});
-        if (id !== session) { stream.getTracks().forEach(t => t.stop()); return; }
-        video.srcObject = stream;
-        await video.play();
-        if (id !== session) return;
-        capture.disabled = false;
-        message.textContent = 'Aguarde o foco e toque em Tirar foto.';
-      } catch (err) {
-        if (id !== session) return;
-        releaseCamera();
-        message.textContent = err.name === 'NotAllowedError' ?
-          'Autorize a câmera no navegador e abra novamente.' : 'Câmera indisponível. Feche outros apps que a utilizam e tente de novo.';
+        photoURL = URL.createObjectURL(file);
+        still.src = photoURL;
+        await still.decode();
+        if (session !== id) return;
+        preview.hidden = zoom.hidden = false;
+        setZoom(1,true);
+        scanner.scrollTop = 0;
+        message.textContent = 'Foto pronta. A câmera já foi fechada.';
+      } catch {
+        if (session !== id) return;
+        clearPhoto();
+        message.textContent = 'Não consegui abrir a foto. Tente novamente com uma imagem JPEG ou PNG.';
       }
     };
 
     function scanImage(source, region = [0, 0, 1, 1], enhance = false) {
-      const w = source.videoWidth || source.width, h = source.videoHeight || source.height;
+      const w = source.naturalWidth, h = source.naturalHeight;
       const [x,y,rw,rh] = region;
       const sw = Math.round(w*rw), sh = Math.round(h*rh);
       const scale = Math.min(4, 1600/Math.max(sw,sh));
@@ -830,7 +834,7 @@
     }
 
     function parseScan(text) {
-      const raw = text.toUpperCase().replace(/[–—−]/g,'-');
+      const raw = text.toUpperCase().replace(/[–—−]/g,'-').replace(/(\d{3})(?:SEC|SR|UC|C|R|L)(?=\W|\d|$)/g,'$1 ');
       const exact = /(?:^|[^A-Z0-9])((?:OP|ST|EB|PRB) *\d *\d *-? *\d *\d *\d|P *- *\d *\d *\d(?: *- *PP)?)(?![A-Z0-9])/g;
       const codes = [...new Set([...raw.matchAll(exact)].map(m=>normalizeCode(m[1])))];
       if (codes.length === 1) return codes[0];
@@ -864,23 +868,10 @@
       return reader;
     }
 
-    capture.onclick = () => {
-      const w = video.videoWidth, h = video.videoHeight;
-      if (!w || !h) { message.textContent = 'Aguarde a câmera ficar pronta.'; return; }
-      // Congele exatamente a área visível do vídeo, em resolução nativa.
-      const ratio = video.clientWidth / video.clientHeight;
-      still.width = Math.round(Math.min(w,h*ratio));
-      still.height = Math.round(Math.min(h,w/ratio));
-      still.getContext('2d').drawImage(video,(w-still.width)/2,(h-still.height)/2,
-        still.width,still.height,0,0,still.width,still.height);
-      stopStream();
-      capture.disabled = capture.hidden = true;
-      preview.classList.add('frozen');
-      still.hidden = retake.hidden = false;
-      title.textContent = 'Toque no código da carta';
-      help.innerHTML = 'Na foto abaixo, toque no centro do código, como <b>OP18-022</b>.';
-      message.textContent = 'Câmera desligada. Já pode mover a carta.';
-    };
+    function codeRegion(x,y,width) {
+      const height = Math.min(1,width*still.naturalWidth/still.naturalHeight/4.6);
+      return selection(x,y,width,height);
+    }
 
     function selection(x,y,width,height) {
       return [Math.max(0,Math.min(1-width,x-width/2)),
@@ -890,9 +881,10 @@
     async function recognizeCode(id, x, y) {
       const reader = await prepareOCR(id);
       if (id !== session || !reader) return;
-      const near = selection(x,y,.40,.145);
-      const wide = selection(x,y,.68,.31);
+      const near = codeRegion(x,y,.40/magnification);
+      const wide = codeRegion(x,y,Math.max(.32,.70/magnification));
       const attempts = [
+        [codeRegion(x,y,.16/Math.sqrt(magnification)),false,'7','Procurando letras pequenas…'],
         [near,false,'7','Lendo o trecho selecionado…'],
         [near,true,'7','Ajustando o contraste…'],
         [wide,true,'11','Procurando ao redor do toque…'],
@@ -914,15 +906,15 @@
     }
 
     still.onclick = async event => {
-      if (scanning || still.hidden) return;
+      if (scanning || preview.hidden) return;
       const rect = still.getBoundingClientRect();
       const x = (event.clientX-rect.left)/rect.width;
       const y = (event.clientY-rect.top)/rect.height;
-      const [left,top,width,height] = selection(x,y,.40,.145);
+      const [left,top,width,height] = codeRegion(x,y,.40/magnification);
       Object.assign(target.style,{left:left*100+'%',top:top*100+'%',width:width*100+'%',height:height*100+'%'});
       target.hidden = false;
       const id = session;
-      capture.disabled = true;
+      retake.disabled = true;
       scanning = true;
       message.textContent = worker ? 'Lendo o código…' : 'Preparando o leitor no celular…';
       let timer;
@@ -948,6 +940,7 @@
         target.hidden = true;
       } finally {
         clearTimeout(timer);
+        if (!scanning || id === session) retake.disabled = false;
         if (id === session) { scanning = false; target.hidden = true; }
       }
     };

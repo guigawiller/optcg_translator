@@ -186,8 +186,12 @@
     #zoom button[aria-pressed=true] {background:var(--gold);color:var(--bg)}
     #manualCode {background:none;border:none;color:var(--gold);width:100%;padding:13px 0 0;min-height:44px;font-weight:650}
     @media(max-width:360px){.input-wrap{gap:4px;padding-left:7px} #cardCode{font-size:16px;letter-spacing:0}.search-panel{padding:12px}}
-    #still {display:block;width:100%;height:auto;cursor:crosshair;touch-action:manipulation}
+    #zoom svg {display:block;margin:auto;pointer-events:none}
+    #zoom button:disabled {opacity:.55}
+    #still {position:absolute;left:50%;top:50%;max-width:none;display:block;width:100%;height:auto;cursor:crosshair;touch-action:manipulation}
     #target {position:absolute;pointer-events:none;border:2px solid var(--gold);border-radius:6px;box-shadow:0 0 0 600px #02091580}
+    #samplePanel {margin:10px 0 0;font-size:12px;color:var(--gold)}
+    #sampleCanvas {display:block;width:100%;max-height:88px;object-fit:contain;background:white;border-radius:8px;margin-top:5px}
     #retake {width:100%;min-height:46px;background:var(--surface-2);color:var(--gold);border:1px solid var(--line);border-radius:12px;font-weight:700}
     #scanner {max-height:94dvh;overflow-y:auto}
   </style>
@@ -290,18 +294,28 @@
       <div class="eyebrow">Busca por câmera</div>
       <input type="file" id="cameraFile" accept="image/*" capture="environment" hidden>
       <h2 id="scanTitle">Toque no código da carta</h2>
-      <p id="scanHelp">Se o código estiver pequeno, amplie e arraste a foto. Toque no centro do código, como <b>OP06-118</b>.</p>
+      <p id="scanHelp">Gire, amplie ou arraste a foto para alinhar o texto. Toque no centro do código, como <b>OP06-118</b>.</p>
       <div id="preview" hidden>
         <div id="photoBox">
           <img id="still" alt="Foto da carta" draggable="false">
           <div id="target" hidden></div>
         </div>
       </div>
-      <div id="zoom" role="group" aria-label="Ampliar foto" hidden>
+      <div id="zoom" role="group" aria-label="Girar e ampliar foto" hidden>
+        <button type="button" data-turn="-1" aria-label="Girar 90° no sentido anti-horário" title="Girar 90° no sentido anti-horário">
+          <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path  d="M3 4v6h6M3 10a9 9 0 1 1 2 9"/></svg>
+        </button>
         <button type="button" data-scale="1">1×</button>
         <button type="button" data-scale="2">2×</button>
         <button type="button" data-scale="4">4×</button>
+        <button type="button" data-turn="1" aria-label="Girar 90° no sentido horário" title="Girar 90° no sentido horário">
+          <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path transform="translate(24 0) scale(-1 1)" d="M3 4v6h6M3 10a9 9 0 1 1 2 9"/></svg>
+        </button>
       </div>
+      <figure id="samplePanel" hidden>
+        <figcaption id="sampleLabel"></figcaption>
+        <canvas id="sampleCanvas" aria-label="Recorte enviado ao leitor"></canvas>
+      </figure>
       <p id="scanMessage" role="status"></p>
       <button type="button" id="retake">Tirar outra foto</button>
       <button type="button" id="manualCode">Digitar código</button>
@@ -746,15 +760,39 @@
     const box = scanner.querySelector('#photoBox');
     let session = 0, worker, loadingOCR, scanning = false, photoURL, magnification = 1;
 
+    let turns = 0;
+    function photoSize() {
+      return turns % 2 ? [still.naturalHeight,still.naturalWidth] : [still.naturalWidth,still.naturalHeight];
+    }
+    function orientPhoto() {
+      const [w,h] = photoSize();
+      box.style.aspectRatio = w + ' / ' + h;
+      still.style.width = (100 * still.naturalWidth / w) + '%';
+      still.style.transform = 'translate(-50%, -50%) rotate(' + turns*90 + 'deg)';
+    }
+    function rotatePhoto(step) {
+      const cx = (preview.scrollLeft + preview.clientWidth/2) / box.offsetWidth;
+      const cy = (preview.scrollTop + preview.clientHeight/2) / box.offsetHeight;
+      samplePanel.hidden=true;
+      turns = (turns + step + 4) % 4;
+      orientPhoto();
+      preview.scrollLeft = (step>0 ? 1-cy : cy)*box.offsetWidth - preview.clientWidth/2;
+      preview.scrollTop = (step>0 ? cx : 1-cx)*box.offsetHeight - preview.clientHeight/2;
+    }
+    function setBusy(busy) {
+      retake.disabled = busy;
+      for (const item of zoom.children) item.disabled = busy;
+    }
     function clearPhoto() {
       session++;
+      samplePanel.hidden=true; sampleCanvas.width=0;
       if (scanning) { worker?.terminate(); worker = null; }
       scanning = false;
       still.removeAttribute('src');
       if (photoURL) URL.revokeObjectURL(photoURL);
       photoURL = null;
       preview.hidden = zoom.hidden = target.hidden = true;
-      retake.disabled = false;
+      setBusy(false);
     }
     function dismissCamera() {
       clearPhoto();
@@ -773,14 +811,18 @@
     function setZoom(level, reset=false) {
       const cx = reset ? .5 : (preview.scrollLeft+preview.clientWidth/2)/box.offsetWidth;
       const cy = reset ? .5 : (preview.scrollTop+preview.clientHeight/2)/box.offsetHeight;
+      samplePanel.hidden=true;
       magnification = level;
       box.style.width = (level*100)+'%';
       preview.scrollLeft = cx*box.offsetWidth-preview.clientWidth/2;
       preview.scrollTop = reset ? Math.max(0,box.offsetHeight-preview.clientHeight) : cy*box.offsetHeight-preview.clientHeight/2;
-      for (const item of zoom.children) item.setAttribute('aria-pressed',String(+item.dataset.scale===level));
+      for (const item of zoom.querySelectorAll("[data-scale]")) item.setAttribute('aria-pressed',String(+item.dataset.scale===level));
     }
     zoom.onclick = event => {
-      if (event.target.dataset.scale && !scanning) setZoom(+event.target.dataset.scale);
+      const button = event.target.closest('button');
+      if (!button || scanning) return;
+      if (button.dataset.turn) rotatePhoto(+button.dataset.turn);
+      else setZoom(+button.dataset.scale);
     };
     picker.onchange = async () => {
       const file = picker.files[0];
@@ -796,6 +838,8 @@
         await still.decode();
         if (session !== id) return;
         preview.hidden = zoom.hidden = false;
+        turns = 0;
+        orientPhoto();
         setZoom(1,true);
         scanner.scrollTop = 0;
         message.textContent = 'Foto pronta. A câmera já foi fechada.';
@@ -807,7 +851,7 @@
     };
 
     function scanImage(source, region = [0, 0, 1, 1], enhance = false) {
-      const w = source.naturalWidth, h = source.naturalHeight;
+      const [w,h] = photoSize();
       const [x,y,rw,rh] = region;
       const sw = Math.round(w*rw), sh = Math.round(h*rh);
       const scale = Math.min(4, 1600/Math.max(sw,sh));
@@ -816,7 +860,11 @@
       canvas.height = Math.max(1, Math.round(sh*scale));
       const ctx = canvas.getContext('2d', {willReadFrequently: enhance});
       ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(source, Math.round(w*x), Math.round(h*y), sw, sh, 0, 0, canvas.width, canvas.height);
+      // Gira o recorte diretamente da foto original, sem criar cópias de alta resolução.
+      ctx.scale(canvas.width/sw,canvas.height/sh);
+      ctx.translate(w*(.5-x),h*(.5-y));
+      ctx.rotate(turns*Math.PI/2);
+      ctx.drawImage(source,-source.naturalWidth/2,-source.naturalHeight/2);
       if (enhance) {
         const {width,height} = canvas;
         const image = ctx.getImageData(0,0,width,height), d = image.data;
@@ -833,15 +881,116 @@
       return canvas;
     }
 
+    const samplePanel = scanner.querySelector('#samplePanel');
+    const sampleCanvas = scanner.querySelector('#sampleCanvas');
+    function showSample(frame, label) {
+      samplePanel.hidden = false;
+      scanner.querySelector('#sampleLabel').textContent = label;
+      sampleCanvas.width = frame.width;
+      sampleCanvas.height = frame.height;
+      sampleCanvas.getContext('2d').drawImage(frame,0,0);
+    }
+
+    // Estima o fundo nas margens da linha e procura uma cor recorrente no centro.
+    // A projeção RGB mantém o contraste mesmo entre cores com brilho semelhante.
+    function colorAxis(d,w,h) {
+      const edge=new Uint32Array(4096), middle=new Uint32Array(4096);
+      const step=Math.max(1,Math.floor(h/65));
+      for(let y=0;y<h;y+=step) {
+        const hist = y<h*.16 || y>h*.84 ? edge : middle;
+        for(let x=Math.floor(w*.08);x<w*.86;x+=step) {
+          const i=(y*w+x)*4;
+          hist[((d[i]>>4)<<8)|((d[i+1]>>4)<<4)|(d[i+2]>>4)]++;
+        }
+      }
+      const rgb=k=>[(k>>8)*16+8,((k>>4)&15)*16+8,(k&15)*16+8];
+      const bg=rgb(edge.indexOf(Math.max(...edge)));
+      let best=0, axis=null;
+      for(let k=0;k<4096;k++) {
+        if (!middle[k]) continue;
+        const delta=rgb(k).map((v,j)=>v-bg[j]);
+        const dist=Math.hypot(...delta);
+        const score=(middle[k]-1.6*edge[k])*dist*dist;
+        if (dist>22 && score>best) { best=score; axis=delta; }
+      }
+      if (!axis) return null;
+      const norm=axis.reduce((sum,v)=>sum+v*v,0);
+      return {bg,coeff:axis.map(v=>v/norm)};
+    }
+
+    function isolateInk(frame, method, threshold) {
+      const {width:w,height:h} = frame;
+      const ctx = frame.getContext('2d');
+      const image = ctx.getImageData(0,0,w,h);
+      const d = image.data;
+      const axis=method==='color' ? colorAxis(d,w,h) : null;
+      if (method==='color' && !axis) return null;
+      // Uma média móvel vertical compensa sombras e iluminação desigual.
+      const sums=new Float64Array(w);
+      const radius=Math.max(2,Math.floor(h*.35));
+      const light = axis ? null : new Uint8Array(w*h);
+      if (!axis) {
+        for (let p=0;p<w*h;p++) light[p]=.299*d[p*4]+.587*d[p*4+1]+.114*d[p*4+2];
+        for (let p=0;p<w*radius;p++) sums[p%w]+=light[p];
+      }
+      const columns = new Uint32Array(w);
+      let count = 0;
+      for(let y=0;y<h;y++) {
+        const rows=Math.min(h,y+radius+1)-Math.max(0,y-radius);
+        for (let x=0;x<w;x++) {
+          const p=y*w+x, i=p*4;
+          let ink;
+          if (axis) {
+            const {coeff:c,bg:b}=axis;
+            ink=(d[i]-b[0])*c[0]+(d[i+1]-b[1])*c[1]+(d[i+2]-b[2])*c[2]>threshold;
+          } else {
+            if(y+radius<h) sums[x]+=light[p+radius*w];
+            if(y>radius) sums[x]-=light[p-(radius+1)*w];
+            ink=(light[p]-sums[x]/rows)*threshold>13;
+          }
+          if (ink) { columns[x]++; count++; }
+          d[i]=d[i+1]=d[i+2]=ink ? 0 : 255;
+        }
+      }
+      if (count < w*h*.018 || count > w*h*.53) return null;
+      ctx.putImageData(image,0,0);
+      // Um bloco largo e denso após os dígitos costuma ser o selo de raridade.
+      let end = w, start = -1, area = 0;
+      for (let x=0;x<=w;x++) {
+        if (x<w && columns[x]>h*.045) {
+          if (start<0) start=x;
+          area+=columns[x];
+        } else if (start>=0) {
+          const length=x-start;
+          if (start>w*.59 && length>h*.52 && area/length>h*.28) {
+            end=start; break;
+          }
+          start=-1; area=0;
+        }
+      }
+      const out=document.createElement('canvas'), pad=Math.ceil(h*.2);
+      out.width=end+2*pad; out.height=h+2*pad;
+      const c=out.getContext('2d');
+      c.fillStyle='#fff'; c.fillRect(0,0,out.width,out.height);
+      c.drawImage(frame,0,0,end,h,pad,pad,end,h);
+      if (method==='color' && out.height>200) {
+        const small=document.createElement('canvas');
+        small.height=160; small.width=Math.round(160*out.width/out.height);
+        small.getContext('2d').drawImage(out,0,0,small.width,160);
+        return small;
+      }
+      return out;
+    }
+
     function parseScan(text) {
-      const raw = text.toUpperCase().replace(/[–—−]/g,'-').replace(/(\d{3})(?:SEC|SR|UC|C|R|L)(?=\W|\d|$)/g,'$1 ');
+      const raw = text.toUpperCase().replace(/((?:OP|0P|ST|EB|PRB)[0-9OIL]{2})\s+([0-9]{3})\b/g,'$1-$2').replace(/-\s+(?=\d)/g,'-').replace(/[–—−]/g,'-').replace(/(\d{3})(?:SEC|SR|UC|C|R|L)(?=\W|\d|$)/g,'$1 ');
       const exact = /(?:^|[^A-Z0-9])((?:OP|ST|EB|PRB) *\d *\d *-? *\d *\d *\d|P *- *\d *\d *\d(?: *- *PP)?)(?![A-Z0-9])/g;
       const codes = [...new Set([...raw.matchAll(exact)].map(m=>normalizeCode(m[1])))];
       if (codes.length === 1) return codes[0];
       if (codes.length > 1) return '';
       // Corrige caracteres confundidos pelo OCR somente em códigos com hífen.
-      const loose = /(?:^|[^A-Z0-9])((?:OP|0P|ST|EB|PRB) *([0-9OILSBZ]{2}) *- *([0-9OILSBZ]{3})|P *- *([0-9OILSBZ]{3})(?: *- *PP)?)(?![A-Z0-9])/g;
-      const fix = v=>v.replace(/[OILSBZ]/g,c=>({O:0,I:1,L:1,S:5,B:8,Z:2})[c]);
+      const loose = /(?:^|[^A-Z0-9])((?:OP|0P|ST|EB|PRB) *([0-9OIL]{2}) *- *([0-9OIL]{3})|P *- *([0-9OIL]{3})(?: *- *PP)?)(?![A-Z0-9])/g;
+      const fix = v=>v.replace(/[OIL]/g,c=>({O:0,I:1,L:1})[c]);
       const guesses = [...new Set([...raw.matchAll(loose)].map(m=>m[4]
         ? 'P-'+fix(m[4])+(/PP$/.test(m[1])?'-PP':'')
         : m[1].match(/^(OP|0P|ST|EB|PRB)/)[0].replace('0P','OP')+fix(m[2])+'-'+fix(m[3])))];
@@ -869,7 +1018,8 @@
     }
 
     function codeRegion(x,y,width) {
-      const height = Math.min(1,width*still.naturalWidth/still.naturalHeight/4.6);
+      const [w,h] = photoSize();
+      const height = Math.min(1,width*w/h/4.6);
       return selection(x,y,width,height);
     }
 
@@ -883,25 +1033,40 @@
       if (id !== session || !reader) return;
       const near = codeRegion(x,y,.40/magnification);
       const wide = codeRegion(x,y,Math.max(.32,.70/magnification));
+      const focus = codeRegion(x,y,.54/magnification);
       const attempts = [
+        [focus,'color','7','Separando as letras do fundo…',.80],
+        [focus,'color','7','Conferindo o contraste…',.76],
+        [near,'color','7','Refinando o recorte…',.56],
+        [focus,'color','7','Recuperando traços finos…',.52],
+        [near,'local','7','Realçando letras claras…',1],
+        [near,'local','7','Realçando letras escuras…',-1],
         [codeRegion(x,y,.16/Math.sqrt(magnification)),false,'7','Procurando letras pequenas…'],
         [near,false,'7','Lendo o trecho selecionado…'],
         [near,true,'7','Ajustando o contraste…'],
         [wide,true,'11','Procurando ao redor do toque…'],
         [wide,false,'11','Conferindo a região ampliada…']
       ];
-      for (const [region,enhance,mode,label] of attempts) {
+      const readings = new Set();
+      for (const [region,enhance,mode,label,threshold] of attempts) {
         if (id !== session) return;
         message.textContent = label;
         const [left,top,width,height] = region;
         Object.assign(target.style,{left:left*100+'%',top:top*100+'%',width:width*100+'%',height:height*100+'%'});
-        await reader.setParameters({tessedit_pageseg_mode:mode});
+        let frame = scanImage(still,region,enhance===true);
+        if (typeof enhance==='string') frame = isolateInk(frame,enhance,threshold);
+        if (!frame) continue;
+        showSample(frame, 'Prévia da leitura · '+(enhance==='color'?'contraste adaptativo':enhance==='local'?'contraste local':enhance?'contraste':'original'));
+        await reader.setParameters({tessedit_pageseg_mode:mode,tessedit_char_whitelist:mode==='7'?'OPSTEBR0123456789-':''});
         if (id !== session) return;
-        const frame = scanImage(still,region,enhance);
         const {data} = await reader.recognize(frame);
         if (id !== session) return;
         const code = parseScan(data.text);
-        if (code) return code;
+        if (!code) continue;
+        // Confirme leituras por cor ou com dígitos inferidos em uma segunda passagem.
+        if (readings.has(code)) return code;
+        if (!readings.size && typeof enhance!=='string' && data.text.toUpperCase().includes(code)) return code;
+        readings.add(code);
       }
     }
 
@@ -912,9 +1077,10 @@
       const y = (event.clientY-rect.top)/rect.height;
       const [left,top,width,height] = codeRegion(x,y,.40/magnification);
       Object.assign(target.style,{left:left*100+'%',top:top*100+'%',width:width*100+'%',height:height*100+'%'});
+      samplePanel.hidden = true;
       target.hidden = false;
       const id = session;
-      retake.disabled = true;
+      setBusy(true);
       scanning = true;
       message.textContent = worker ? 'Lendo o código…' : 'Preparando o leitor no celular…';
       let timer;
@@ -940,7 +1106,7 @@
         target.hidden = true;
       } finally {
         clearTimeout(timer);
-        if (!scanning || id === session) retake.disabled = false;
+        if (!scanning || id === session) setBusy(false);
         if (id === session) { scanning = false; target.hidden = true; }
       }
     };

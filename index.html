@@ -194,6 +194,26 @@
     #sampleCanvas {display:block;width:100%;max-height:88px;object-fit:contain;background:white;border-radius:8px;margin-top:5px}
     #retake {width:100%;min-height:46px;background:var(--surface-2);color:var(--gold);border:1px solid var(--line);border-radius:12px;font-weight:700}
     #scanner {max-height:94dvh;overflow-y:auto}
+    .photoModes {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+    .photoModes button {display:flex;align-items:center;justify-content:center;gap:6px;min-height:52px;padding:6px 3px;border-radius:12px;border:1px solid #49617a;color:var(--text);font-size:14px;font-weight:650;background:var(--surface-2)}
+    .photoModes svg {width:22px;height:22px;stroke:var(--gold);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+    .photoModes button:disabled {opacity:.5}
+    #visual {width:min(95vw,480px);max-width:96vw;max-height:95dvh;border-radius:20px;padding:18px;background:var(--surface);border:1px solid #49617a;color:var(--text);overflow:auto}
+    #visual::backdrop {background:#020912db}
+    body:has(#visual[open]) {overflow:hidden}
+    #exitVisual {float:right;font-size:26px}
+    #visualTitle {font-size:22px;margin:3px 0}
+    #visual p {font-size:14px;line-height:1.4;margin:10px 0}
+    #stagePhoto {position:relative;margin:24px auto;width:min(94%,calc(43dvh * var(--ratio)));touch-action:none;user-select:none}
+    #shot {width:100%;height:auto;display:block}
+    #outline {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+    .grip {position:absolute;transform:translate(-50%,-50%);width:44px;height:44px;display:grid;place-items:center;border:0;background:none;touch-action:none;cursor:move}
+    .grip::after {content:'';width:17px;height:17px;border:2px solid #14273a;border-radius:50%;background:#ffda80;box-shadow:0 0 0 2px white}
+    #choices {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+    #choices button {min-width:0;background:#0d1c2d;border:1px solid var(--line);padding:5px;color:var(--gold);font-weight:bold;font-size:12px;border-radius:10px;overflow-wrap:anywhere}
+    #choices img {display:block;width:100%;aspect-ratio:5/7;object-fit:contain;margin-bottom:6px;border-radius:6px}
+    #choices small {display:block;font-weight:400;color:var(--muted)}
+    @media(max-width:375px){.photoModes button{font-size:12px;gap:4px}.photoModes svg{width:18px}}
   </style>
 </head>
 <body>
@@ -213,10 +233,10 @@
     </header>
 
     <h1>Suas cartas.<br><span>Em português.</span></h1>
-    <p class="intro">Digite, fale ou escaneie o código da carta para ver o efeito traduzido.</p>
+    <p class="intro">Digite ou fale o código, fotografe a carta inteira ou só o código.</p>
 
     <form class="search-panel" id="searchForm" autocomplete="off">
-      <label for="cardCode">Código da carta (card_set_id)</label>
+      <label for="cardCode">Código da carta</label>
       <div class="input-wrap">
         <input id="cardCode" name="cardCode" type="text" placeholder="Ex.: OP01-001" inputmode="text"
                autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="4096" required
@@ -227,10 +247,13 @@
             <rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5m-4 0h8"/>
           </svg>
         </button>
-        <button class="voice-button" type="button" id="cameraButton" aria-label="Ler código com a câmera" aria-haspopup="dialog" title="Ler código com a câmera">
-          <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4 6.5h3L9 3.5h6l2 3h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-10a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/>
-          </svg>
+      </div>
+      <div class="photoModes">
+        <button id="visualButton" type="button" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="2" width="15" height="20" rx="2.5"/><circle cx="10" cy="8" r="1.5"/><path d="m5 16 4-4 3 3 3-5 4 6M9 19h6"/></svg>Foto da carta
+        </button>
+        <button id="cameraButton" type="button" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4M5 9v6m4-6v6m3-6v6m4-6v6m3-6v6"/></svg>Foto do código
         </button>
       </div>
       <button type="submit" class="submit-button" id="searchButton">
@@ -289,6 +312,24 @@
 
     <footer>Dados: <a href="https://optcgapi.com/" target="_blank" rel="noopener noreferrer">OPTCG API</a> · Tradução: MyMemory</footer>
   </main>
+    <input id="visualFile" type="file" accept="image/*" capture="environment" hidden>
+    <dialog id="visual" aria-labelledby="visualTitle">
+      <button type="button" class="voice-button" id="exitVisual" aria-label="Fechar">×</button>
+      <div class="eyebrow">Busca pela arte</div>
+      <h2 id="visualTitle">Carta inteira</h2>
+      <p id="directions">Arraste os quatro pontos até os cantos da carta. Deixe a borda dentro da seleção.</p>
+      <div id="stagePhoto" hidden>
+        <canvas id="shot"></canvas>
+        <svg id="outline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path fill="#06102188" fill-rule="evenodd"/><polygon fill="none" stroke="#ffdb85" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+      </div>
+      <button class="submit-button" type="button" id="compare" hidden>Buscar pela imagem</button>
+      <p role="status" id="visualStatus"></p>
+      <div id="choices"></div>
+      <div class="photoModes">
+        <button type="button" id="tryVisual">Outra foto</button>
+        <button type="button" id="byCode">Foto do código</button>
+      </div>
+    </dialog>
     <dialog id="scanner" aria-labelledby="scanTitle" aria-describedby="scanHelp">
       <button type="button" class="voice-button" id="closeScan" aria-label="Fechar câmera">×</button>
       <div class="eyebrow">Busca por câmera</div>
@@ -517,7 +558,7 @@
           card_set_id: 'P-157',
           card_name: 'Monkey.D.Luffy',
           card_text: '[On Play] You may discard a card from your hand to play an Elbaph Character of cost 4 or less from your trash.',
-          card_text_pt: '[Ao Jogar] Você pode descartar 1 carta da sua mão para jogar até 1 Personagem do tipo {Elbaph}, com custo de 4 ou menos, da sua pilha de descarte.',
+          card_text_pt: '[On Play] Você pode descartar 1 carta da sua Hand para jogar até 1 Character do tipo {Elbaph}, com Cost de 4 ou menos, do seu Trash.',
           card_image: 'https://en.onepiece-cardgame.com/images/cardlist/card/P-157.png',
           image_fallback: 'https://tcgplayer-cdn.tcgplayer.com/product/717555_in_800x800.jpg'
         };
@@ -552,23 +593,97 @@
       return textarea.value;
     }
 
-    async function translateText(text, signal) {
+    // Preserva a grafia dos rótulos, nomes e tipos. Termos soltos usam a grafia do jogo.
+    const glossary = [
+      'End of Your Opponent’s Turn','End of Your Turn','On Your Opponent’s Attack',
+      'Opponent’s Turn','Your Turn','Once Per Turn','When Attacking','On Play',
+      'On Block','On K.O.','Activate: Main','Main','Counter','Counters','K.O.',
+      'Rush: Character','Rush','Double Attack','Banish','Blocker','Blockers',
+      'Trigger','Triggers','Unblockable','Trash','Leader','Leaders','Character',
+      'Characters','Event','Events','Stage','Stages','Power','Cost','Costs',
+      'Life','Deck','Decks','Hand','Hands','Rest','Rested','Active'
+    ];
+    const escapeTerm = s => s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
+      .replace(/['’]/g,"['’]").replace(/: /g,':\\s*').replace(/ /g,'\\s+');
+    const termKey = s => s.toLowerCase().replace(/’/g,"'").replace(/\s+/g,'').replace(/\.$/,'');
+    const spelling = new Map(glossary.map(s => [termKey(s),s]));
+
+    function prepareEffect(text,card) {
+      const names = [card.card_name,card.name,card.sub_types,card.card_sub_type,card.card_type_name,card.card_family,card.card_sub_types,card.card_attribute,
+        'Monkey.D.Luffy','Roronoa Zoro','Straw Hat Crew','Navy','Animal']
+        .flat().filter(v=>typeof v==='string').flatMap(v=>v.split(/[,/]/))
+        .map(v=>v.replace(/\s*\(.*$/,'').trim()).filter(v=>v.length>1);
+      const patterns = [...new Set([...names,...glossary])].sort((a,b)=>b.length-a.length).map(escapeTerm);
+      const protectedText = [
+        /\[[^\]\n]+\]|\{[^}\n]+\}|【[^】\n]+】|〈[^〉\n]+〉|「[^」\n]+」|“[^”\n]+”|"[^"\n]+"/.source,
+        /\bDON!!(?:\s*[x×+−-]\s*(?:\d+|X))?/.source,
+        /\b(?:OP|ST|EB|PRB)\d{2}-\d{3}\b|\bP-\d{3}\b/.source,
+        '(?<![a-z0-9])(?:'+patterns.join('|')+')(?![a-z0-9])'
+      ];
+      const tokens=[];
+      const masked=text.replace(new RegExp(protectedText.join('|'),'giu'), value=>{
+        const term=spelling.get(termKey(value));
+        tokens.push(term && !/[’']/.test(value) ? term : value);
+        return 'ZXQ'+(tokens.length-1)+'QXZ';
+      });
+      return {masked,tokens};
+    }
+
+    const marker = /ZXQ(\d+)QXZ/gi;
+    function localEffect(piece) {
+      // Frases recorrentes permitem leitura mesmo sem cota no tradutor.
+      const remaining=piece.replace(marker,'').trim();
+      if (!/[a-z]/i.test(remaining)) return piece;
+      const draw=piece.match(/^((?:ZXQ\d+QXZ\s*)*)Draw (\d+) cards?\.?(?:\s+Then,? give up to (\d+) of your (ZXQ\d+QXZ) ([+−-]\d+) (ZXQ\d+QXZ) during this turn\.)?$/i);
+      if (!draw) return null;
+      const [,labels,n,limit,kind,amount,power]=draw;
+      return labels+'Compre '+n+(n==='1'?' carta.':' cartas.')+
+        (limit?' Depois, conceda a até '+limit+' dos seus '+kind+' '+amount+' '+power+' durante este turno.':'');
+    }
+
+    async function translatePiece(piece,signal) {
+      const local=localEffect(piece);
+      if (local!==null) return local;
+      const params=new URLSearchParams({q:piece,langpair:'en|pt-BR'});
+      const response=await fetch('https://api.mymemory.translated.net/get?'+params,{signal});
+      if (response.status===429) throw Error('Cota de tradução esgotada. Tente mais tarde.');
+      if (!response.ok) throw Error('Tradução indisponível (HTTP '+response.status+').');
+      const body=await response.json();
+      if (Number(body.responseStatus)===429 || body.quotaFinished===true) throw Error('Cota de tradução esgotada. Tente mais tarde.');
+      if (Number(body.responseStatus)!==200 || !body.responseData?.translatedText) throw Error('Falha ao traduzir o efeito.');
+      return decodeEntities(body.responseData.translatedText).trim();
+    }
+
+    async function translateText(text,signal,card={}) {
       if (!text.trim()) return 'Esta carta não possui texto de efeito.';
-      if (translationCache.has(text)) return translationCache.get(text);
-      const translated = [];
-      for (const piece of splitText(text)) {
-        const params = new URLSearchParams({ q: piece, langpair: 'en|pt-BR' });
-        const response = await fetch(`https://api.mymemory.translated.net/get?${params}`, { signal });
-        if (!response.ok) throw new Error(`Serviço de tradução indisponível (HTTP ${response.status}).`);
-        const body = await response.json();
-        if (Number(body.responseStatus) !== 200 || !body.responseData?.translatedText) {
-          throw new Error('O serviço de tradução não conseguiu processar o efeito.');
+      const {masked,tokens}=prepareEffect(text,card);
+      const cacheKey=JSON.stringify([masked,tokens]);
+      if (translationCache.has(cacheKey)) return translationCache.get(cacheKey);
+      const translated=[];
+      for (const line of masked.split(/\r?\n/)) {
+        const parts=[];
+        for (const piece of splitText(line)) {
+          let pt=(await translatePiece(piece,signal)).replace(/ZXQ\s*(\d+)\s*QXZ/gi,'ZXQ$1QXZ');
+          const ids=s=>Array.from(s.matchAll(marker),m=>m[1]).join(',');
+          if (ids(pt)!==ids(piece)) {
+            // Se o serviço modificar marcadores, traduza apenas os intervalos entre eles.
+            const chunks=piece.split(/(ZXQ\d+QXZ)/g);
+            for(let i=0;i<chunks.length;i+=2) {
+              const chunk=chunks[i].trim();
+              if (chunk) {
+                const fragment=await translatePiece(chunk,signal);
+                chunks[i]=chunks[i].replace(chunk,()=>fragment);
+              }
+            }
+            pt=chunks.join('');
+          }
+          parts.push(pt.replace(marker,(_,i)=>tokens[Number(i)]));
         }
-        translated.push(decodeEntities(body.responseData.translatedText));
+        translated.push(parts.join(' '));
       }
-      const translation = translated.join(' ').trim();
-      translationCache.set(text, translation);
-      return translation;
+      const result=translated.join('\n').trim();
+      translationCache.set(cacheKey,result);
+      return result;
     }
 
     function updateArtIndex(index) {
@@ -660,6 +775,8 @@
 
     form.addEventListener('submit', async event => {
       event.preventDefault();
+      const chosen=selectedArt;
+      selectedArt=null;
       const matches = findCodes(input.value);
       if (matches.length>1) {
         showStatus('Encontrei mais de um código. Informe apenas um deles.','error');
@@ -684,11 +801,15 @@
       try {
         const { card, arts, notice } = await getCard(code, signal);
         if (currentRequest !== requestNumber) return;
-        renderCard(card, arts, code, notice);
+        if(chosen) {
+          const otherArts=arts.filter(item=>cardImageUrl(item)!==chosen.url);
+          renderCard(card,[{...card,card_image:chosen.url,card_image_id:chosen.art},...otherArts],code,notice);
+          artViewport.scrollTo({left:0,behavior:'instant'});
+        } else renderCard(card, arts, code, notice);
         showStatus('Traduzindo efeito para português...', 'loading');
         try {
           const translation = card.card_text_pt
-            || await translateText(String(card.card_text || ''), signal);
+            || await translateText(String(card.card_text || ''), signal, card);
           if (signal.aborted || currentRequest !== requestNumber) return;
           translatedText.textContent = translation;
           readButton.disabled = !speechSupported;
@@ -700,6 +821,13 @@
         }
       } catch (error) {
         if (signal.aborted || currentRequest !== requestNumber) return;
+        if (chosen) {
+          renderCard({card_name:chosen.id,card_set_id:code},[{card_image:chosen.url}],code,'Arte selecionada no catálogo local.');
+          translatedText.textContent='A API não retornou o efeito desta carta.';
+          originalText.textContent='Texto indisponível.';
+          showStatus('');
+          return;
+        }
         showStatus(error instanceof TypeError
           ? 'Falha de conexão ou bloqueio CORS pela API. Tente abrir a página via HTTPS.'
           : error.message, 'error');
@@ -722,9 +850,9 @@
 
       micButton.addEventListener('click', () => {
         if (listening) { recognition.stop(); return; }
-        camera.disabled = true;
+        visualButton.disabled = camera.disabled = true;
         try { recognition.start(); }
-        catch { camera.disabled = false; showStatus('Não foi possível iniciar o microfone.', 'error'); }
+        catch { visualButton.disabled = camera.disabled = false; showStatus('Não foi possível iniciar o microfone.', 'error'); }
       });
       recognition.onstart = () => {
         listening = true;
@@ -733,7 +861,7 @@
         showStatus('Ouvindo... diga, por exemplo, OP zero um, zero zero um.');
       };
       recognition.onend = () => {
-        camera.disabled = false;
+        visualButton.disabled = camera.disabled = false;
         listening = false;
         micButton.classList.remove('listening');
         micButton.setAttribute('aria-label', 'Falar código da carta');
@@ -1120,6 +1248,206 @@
         if (!scanning || id === session) setBusy(false);
         if (id === session) { scanning = false; target.hidden = true; }
       }
+    };
+    // Catálogo externo gerado por ImageHash. Apenas a foto da carta usa este arquivo.
+    const visual = document.querySelector('#visual');
+    const visualButton = document.querySelector('#visualButton');
+    const visualFile = document.querySelector('#visualFile');
+    const stagePhoto = document.querySelector('#stagePhoto');
+    const shot = document.querySelector('#shot');
+    const compare = document.querySelector('#compare');
+    const visualStatus = document.querySelector('#visualStatus');
+    const choices = document.querySelector('#choices');
+    let catalogPromise, visualSession=0, selectedArt=null, corners=[], changed=false;
+    function loadCatalog() {
+      if (!catalogPromise) catalogPromise = (async()=>{
+        const r=await fetch('./cards.json',{cache:'no-cache'});
+        if (!r.ok) throw Error('HTTP '+r.status);
+        const data=await r.json();
+        if (data.algorithm!=='imagehash-phash-64' || data.version!==1) throw Error('Formato incompatível');
+        const entries=Object.values(data.cards).filter(v=>v && /^[a-f0-9]{16}$/i.test(v.hash)
+          && typeof v.id==='string' && typeof v.art==='string' && /^https:\/\//i.test(v.url));
+        if (!entries.length) throw Error('Catálogo vazio');
+        return entries.map(v=>({...v,hi:parseInt(v.hash.slice(0,8),16),lo:parseInt(v.hash.slice(8),16)}));
+      })().catch(err=>{catalogPromise=null;throw err});
+      return catalogPromise;
+    }
+
+    // Reamostragem Lanczos em duas passagens, como o resize do Pillow.
+    function reduce32(src,w,h) {
+      const out=new Uint8ClampedArray(h*32);
+      const sinc=x=>x===0?1:Math.sin(Math.PI*x)/(Math.PI*x);
+      const scale=Math.max(1,w/32);
+      for(let col=0;col<32;col++){
+        const center=(col+.5)*w/32-.5;
+        const start=Math.max(0,Math.ceil(center-scale*3)), end=Math.min(w-1,Math.floor(center+scale*3));
+        const weights=[]; let total=0;
+        for(let x=start;x<=end;x++){
+          const v=(x-center)/scale, a=sinc(v)*sinc(v/3);
+          total+=a; weights.push(a);
+        }
+        for(let y=0;y<h;y++){
+          let sum=0;
+          for(let x=start;x<=end;x++) sum+=src[y*w+x]*weights[x-start];
+          out[col*h+y]=Math.round(sum/total);
+        }
+      }
+      return out;
+    }
+    const cosTable=Array.from({length:8},(_,k)=>Array.from({length:32},(_,i)=>Math.cos(Math.PI*(i+.5)*k/32)));
+    function fingerprint(gray,w,h) {
+      const pixels=reduce32(reduce32(gray,w,h),h,32);
+      const values=[];
+      for(const cy of cosTable) for(const cx of cosTable){
+        let sum=0;
+        for(let y=0;y<32;y++) for(let x=0;x<32;x++) sum+=pixels[y*32+x]*cx[x]*cy[y];
+        values.push(sum);
+      }
+      const sorted=[...values].sort((a,b)=>a-b), mid=(sorted[31]+sorted[32])/2;
+      let hi=0,lo=0;
+      for(let i=0;i<32;i++){
+        hi=hi*2+Number(values[i]>mid);
+        lo=lo*2+Number(values[i+32]>mid);
+      }
+      return {hi,lo};
+    }
+    // Projeta os quatro cantos da carta num retângulo, corrigindo a perspectiva.
+    function straighten(pixels,w,h,points) {
+      const [a,b,c,d]=points;
+      const dx=b.x-c.x, dy=b.y-c.y, ex=d.x-c.x, ey=d.y-c.y;
+      const sx=a.x-b.x+c.x-d.x, sy=a.y-b.y+c.y-d.y;
+      const det=dx*ey-ex*dy;
+      const g=(sx*ey-ex*sy)/det, k=(dx*sy-sx*dy)/det;
+      const out=new Uint8Array(320*448);
+      for(let y=0;y<448;y++) for(let x=0;x<320;x++){
+        const u=(x+.5)/320,v=(y+.5)/448;
+        const j=(1+g)*u,l=(1+k)*v,m=1-u-v,den=j+l+m;
+        const xx=Math.min(w-1,Math.max(0,Math.floor(w*(a.x*m+b.x*j+d.x*l)/den)));
+        const yy=Math.min(h-1,Math.max(0,Math.floor(h*(a.y*m+b.y*j+d.y*l)/den)));
+        out[y*320+x]=pixels[yy*w+xx];
+      }
+      return fingerprint(out,320,448);
+    }
+    function bits(n) {
+      n-=(n>>>1)&0x55555555;
+      n=(n&0x33333333)+((n>>>2)&0x33333333);
+      return (((n+(n>>>4))&0x0f0f0f0f)*0x01010101)>>>24;
+    }
+    function rankArts(catalog) {
+      const {width:w,height:h}=shot;
+      const rgb=shot.getContext('2d').getImageData(0,0,w,h).data;
+      const gray=new Uint8Array(w*h);
+      for(let i=0;i<gray.length;i++) gray[i]=Math.round(.299*rgb[i*4]+.587*rgb[i*4+1]+.114*rgb[i*4+2]);
+      const prints=[];
+      if(!changed) prints.push(fingerprint(gray,w,h));
+      for(let i=0;i<4;i++) prints.push(straighten(gray,w,h,corners.slice(i).concat(corners.slice(0,i))));
+      const best=[];
+      for(const entry of catalog){
+        let distance=65;
+        for(const p of prints) distance=Math.min(distance,bits(entry.hi^p.hi)+bits(entry.lo^p.lo));
+        if(best.length<3 || distance<best[2].distance){
+          best.push({entry,distance});best.sort((a,b)=>a.distance-b.distance);best.length=Math.min(3,best.length);
+        }
+      }
+      return best;
+    }
+
+    const handles=[];
+    function drawCorners(){
+      const points=corners.map(p=>p.x*100+','+p.y*100).join(' ');
+      stagePhoto.querySelector('polygon').setAttribute('points',points);
+      stagePhoto.querySelector('path').setAttribute('d','M0 0H100V100H0Z M'+points+'Z');
+      corners.forEach((p,i)=>Object.assign(handles[i].style,{left:p.x*100+'%',top:p.y*100+'%'}));
+    }
+    function moveCorner(i,x,y){
+      const next=corners.slice();
+      next[i]={x:Math.max(0,Math.min(1,x)),y:Math.max(0,Math.min(1,y))};
+      if(next.some((a,n)=>{
+        const b=next[(n+1)%4],c=next[(n+2)%4];
+        return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)<.008;
+      })) return;
+      corners=next;changed=true;drawCorners();choices.replaceChildren();
+      visualStatus.textContent='Toque em Buscar pela imagem para comparar.';
+    }
+    ['superior esquerdo','superior direito','inferior direito','inferior esquerdo'].forEach((name,i)=>{
+      const grip=document.createElement('button');
+      grip.className='grip';grip.type='button';grip.setAttribute('aria-label','Ajustar canto '+name);
+      grip.onpointerdown=e=>{grip.setPointerCapture(e.pointerId);e.preventDefault()};
+      grip.onpointermove=e=>{
+        if(!grip.hasPointerCapture(e.pointerId)) return;
+        const r=shot.getBoundingClientRect();
+        moveCorner(i,(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height);
+      };
+      grip.onkeydown=e=>{
+        if(!e.key.startsWith('Arrow')) return;
+        e.preventDefault();
+        moveCorner(i,corners[i].x+.01*((e.key==='ArrowRight')-(e.key==='ArrowLeft')),
+          corners[i].y+.01*((e.key==='ArrowDown')-(e.key==='ArrowUp')));
+      };
+      handles.push(grip);stagePhoto.append(grip);
+    });
+    function resetVisual(){
+      visualSession++;
+      choices.replaceChildren();shot.width=shot.height=0;
+      stagePhoto.hidden=compare.hidden=true;
+      compare.disabled=false;
+    }
+    visual.onclose=resetVisual;
+    document.querySelector('#exitVisual').onclick=()=>visual.close();
+    document.querySelector('#byCode').onclick=()=>{visual.close();camera.click()};
+    visualButton.onclick=document.querySelector('#tryVisual').onclick=()=>{
+      stopReading();visualFile.value='';visualFile.click();
+    };
+    visualFile.onchange=async()=>{
+      const file=visualFile.files[0];
+      if(!file)return;
+      visualFile.value='';resetVisual();
+      if(!visual.open) visual.showModal();
+      const id=visualSession;
+      visualStatus.textContent='Abrindo foto…';
+      const url=URL.createObjectURL(file);
+      try {
+        const img=new Image();img.src=url;await img.decode();
+        if(id!==visualSession)return;
+        const scale=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));
+        const w=shot.width=Math.max(1,Math.round(img.naturalWidth*scale));
+        const h=shot.height=Math.max(1,Math.round(img.naturalHeight*scale));
+        shot.getContext('2d',{willReadFrequently:true}).drawImage(img,0,0,w,h);
+        stagePhoto.style.setProperty('--ratio',w/h);
+        const ratio=w>h?1.4:1/1.4;
+        const x=(1-Math.min(1,ratio*h/w)*.94)/2,y=(1-Math.min(1,w/h/ratio)*.94)/2;
+        corners=[{x,y},{x:1-x,y},{x:1-x,y:1-y},{x,y:1-y}];
+        changed=false;stagePhoto.hidden=compare.hidden=false;
+        visual.scrollTop=0;drawCorners();visualStatus.textContent='A foto fica no seu aparelho.';
+        loadCatalog().catch(()=>{});
+      } catch {if(id===visualSession) visualStatus.textContent='Erro ao abrir a imagem. Tente outra foto.'}
+      finally {URL.revokeObjectURL(url)}
+    };
+    compare.onclick=async()=>{
+      const id=visualSession;
+      compare.disabled=true;choices.replaceChildren();
+      visualStatus.textContent='Comparando com o catálogo…';
+      try{
+        const catalog=await loadCatalog();
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        if(id!==visualSession)return;
+        const best=rankArts(catalog);
+        visualStatus.textContent=(best[0].distance>15?'Confira os cantos da carta. ':'')+'Toque na arte correspondente ou ajuste os pontos e tente de novo.';
+        for(const {entry} of best){
+          const button=document.createElement('button'),img=new Image(),label=document.createElement('small');
+          button.type='button';img.alt=entry.art;img.src=entry.url;
+          label.textContent=entry.art!==entry.id?entry.art:'Selecionar';
+          button.append(img,document.createTextNode(entry.id),label);
+          button.onclick=()=>{
+            const code=entry.id.replace(/_[pr]\d+$/i,'');
+            visual.close();selectedArt=entry;input.value=code;form.requestSubmit();
+          };
+          choices.append(button);
+        }
+        visual.scrollTop=visual.scrollHeight;
+      }catch {
+        if(id===visualSession)visualStatus.textContent='Não consegui ler o catálogo. Confira se cards.json está na mesma pasta do HTML e abra pelo site.';
+      }finally {if(id===visualSession)compare.disabled=false}
     };
   </script>
 </body>
